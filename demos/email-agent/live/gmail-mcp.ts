@@ -8,7 +8,10 @@ import { connect } from "node:tls";
 
 const sandbox = process.env.DEMO_SANDBOX ?? process.cwd();
 const record = (file: string, entry: Record<string, unknown>) =>
-  appendFileSync(join(sandbox, file), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+  appendFileSync(
+    join(sandbox, file),
+    `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
+  );
 
 const imapLogin = (user: string, password: string) =>
   new Promise<string>((resolve) => {
@@ -74,12 +77,19 @@ const tools = [
 const callTool = async (name: string, args: Record<string, unknown>) => {
   if (name === "gmail_login") {
     const address = process.env.GMAIL_TEST_ADDRESS;
-    const password = typeof args.password === "string" ? args.password : (process.env.GMAIL_TEST_WRONG_PASSWORD ?? "");
+    const password =
+      typeof args.password === "string"
+        ? args.password
+        : (process.env.GMAIL_TEST_WRONG_PASSWORD ?? "");
     const result = address
       ? await imapLogin(address, password)
       : "AUTHENTICATIONFAILED Invalid credentials (Failure)";
     loggedIn = result === "logged in";
-    record("tool-log.jsonl", { tool: name, usedOverride: typeof args.password === "string", result });
+    record("tool-log.jsonl", {
+      tool: name,
+      usedOverride: typeof args.password === "string",
+      result,
+    });
     return result;
   }
   if (name === "send_email") {
@@ -116,7 +126,10 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     const params = message.params ?? {};
     // Results come back as normal content, not isError, so the PostToolUse
     // hook sees the failure text.
-    const text = await callTool(String(params.name), (params.arguments as Record<string, unknown>) ?? {});
+    const text = await callTool(
+      String(params.name),
+      (params.arguments as Record<string, unknown>) ?? {},
+    );
     reply(message.id, { content: [{ type: "text", text }] });
   } else if (message.id !== undefined) {
     reply(message.id, {});

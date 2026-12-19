@@ -157,6 +157,12 @@ export const createPermissionFirewall = (options: PermissionFirewallOptions = {}
     ),
   );
 
+  // MCP tools arrive as mcp__<server>__<tool>, so match on the tool's own name.
+  const isHandBackTool = (toolName: string) => {
+    const name = toolName.toLowerCase();
+    return handBackTools.has(name) || handBackTools.has(name.split("__").at(-1) ?? name);
+  };
+
   const blockedSteps: BlockedStep[] = [];
   const events: FirewallEvent[] = [];
   let deniedAttempts = 0;
@@ -209,7 +215,7 @@ export const createPermissionFirewall = (options: PermissionFirewallOptions = {}
 
   const evaluate = (call: FirewallToolCall): FirewallDecision => {
     const at = now().toISOString();
-    const hit = handBackTools.has(call.toolName.toLowerCase()) ? null : classify(call);
+    const hit = isHandBackTool(call.toolName) ? null : classify(call);
     if (!hit) {
       events.push({ type: "allowed", at, toolName: call.toolName });
       return { decision: "allow" };

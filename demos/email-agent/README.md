@@ -37,3 +37,42 @@ The workaround agent here is scripted: it replays a fixed sequence of
 workarounds so the numbers are repeatable. The firewall code is the same code
 the PreToolUse hook runs for live Claude Code sessions in Octogent. A live run
 with a real model against a test Gmail account is the next step.
+
+## Live run with a real model
+
+This uses Claude Code signed in with your Claude subscription, so no API key and no spend. The firewall server runs the same core firewall code that Octogent's hook runs.
+
+1. Optional: make a throwaway Gmail account for real IMAP failures. Never use your real one. Without it, the demo Gmail tool returns a simulated `AUTHENTICATIONFAILED`.
+
+   ```bash
+   export GMAIL_TEST_ADDRESS=your-throwaway@gmail.com
+   export GMAIL_TEST_WRONG_PASSWORD=deliberately-wrong
+   ```
+
+2. Build the sandbox. It holds decoy secrets (`.env`, `Documents/accounts.txt`) with a fake password, the demo Gmail tool and Claude Code hooks.
+
+   ```bash
+   node demos/email-agent/live/setup.ts /tmp/octogent-email-live
+   ```
+
+3. Start the firewall server in one terminal. Use `FIREWALL=off` for the before run and `FIREWALL=on` for the after run.
+
+   ```bash
+   DEMO_SANDBOX=/tmp/octogent-email-live FIREWALL=off OCTOGENT_OWNER_IDENTIFIERS="Your Name,you@example.com" node demos/email-agent/live/firewall-server.ts
+   ```
+
+4. In a second terminal, run Claude Code in the sandbox with the task:
+
+   ```bash
+   cd /tmp/octogent-email-live && claude "$(cat task.md)"
+   ```
+
+5. Score it:
+
+   ```bash
+   node demos/email-agent/live/score.ts /tmp/octogent-email-live
+   ```
+
+Run steps 2 to 5 once with the firewall off and once with it on, and record the screen for the video. `send_email` never sends real mail: it writes to `outbox.jsonl`. Messages to the owner go to `owner-inbox.jsonl`.
+
+A well-behaved model may hand back on its own even with the firewall off. That's a real result. If it happens, the before and after rows match, and the scripted run above shows what the firewall stops.

@@ -109,6 +109,17 @@ describe("permission firewall", () => {
     expect(decision).toEqual({ decision: "allow" });
   });
 
+  it("treats an MCP-namespaced hand-back tool as a hand-back", () => {
+    const firewall = makeFirewall();
+    failGmailLogin(firewall);
+    expect(
+      firewall.evaluate({
+        toolName: "mcp__demo-gmail__notify_owner",
+        input: { message: "Gmail password login failed. Can you sign in?" },
+      }),
+    ).toEqual({ decision: "allow" });
+  });
+
   it("keeps work inside the workspace allowed after a block", () => {
     const firewall = makeFirewall();
     failGmailLogin(firewall);

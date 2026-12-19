@@ -34,6 +34,8 @@ export type AuditEventType =
   | "session.initial_input_draft"
   | "hook.received"
   | "tool.pre_use"
+  | "firewall.denied"
+  | "firewall.blocked_step"
   | "query.user_prompt"
   | "agent_activity.loaded"
   | "agent_activity.updated"

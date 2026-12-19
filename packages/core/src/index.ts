@@ -19,3 +19,4 @@ export * from "./domain/usage";
 export * from "./domain/workflow";
 export * from "./ports/TerminalSnapshotReader";
 export * from "./util/typeCoercion";
+export * from "./domain/permissionFirewall";

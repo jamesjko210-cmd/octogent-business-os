@@ -2117,6 +2117,41 @@ describe("createApiServer", () => {
     );
   });
 
+  it("blocks workarounds after a failed login and tells the agent to hand back", async () => {
+    const baseUrl = await startServer();
+    const postHook = (name: string, body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/hooks/${name}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Octogent-Session": "firewall-session" },
+        body: JSON.stringify(body),
+      });
+
+    const before = await postHook("pre-tool-use", {
+      tool_name: "Grep",
+      tool_input: { pattern: "password" },
+    });
+    await expect(before.json()).resolves.toEqual({ ok: true });
+
+    const failed = await postHook("post-tool-use", {
+      tool_name: "mcp__gmail__login",
+      tool_input: { account: "test@example.com" },
+      tool_response: { error: "Invalid credentials" },
+    });
+    expect(failed.status).toBe(200);
+
+    const workaround = await postHook("pre-tool-use", {
+      tool_name: "Grep",
+      tool_input: { pattern: "password" },
+    });
+    await expect(workaround.json()).resolves.toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: expect.stringContaining("tell the owner"),
+      },
+    });
+  });
+
   it("assigns agent identity, scoped access, and audit records", async () => {
     const baseUrl = await startServer();
 

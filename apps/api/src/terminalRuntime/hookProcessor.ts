@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { type PermissionFirewall, createPermissionFirewall } from "@octogent/core";
+
 import { logVerbose } from "../logging";
 import { parseClaudeTranscript } from "./claudeTranscript";
 import { storeClaudeTranscriptTurns } from "./conversations";
@@ -9,6 +11,17 @@ import type { AuditEventType } from "./security";
 import type { PersistedTerminal, TerminalSession } from "./types";
 
 const MAX_AUTO_NAME_LENGTH = 50;
+
+const splitEnvList = (value: string | undefined) =>
+  (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+// The firewall is on unless the operator turns it off for a session-wide test.
+const firewallEnabled = () => process.env.OCTOGENT_FIREWALL?.toLowerCase() !== "off";
+
+export type HookResult = { ok: boolean } | Record<string, unknown>;
 
 const deriveTerminalNameFromPrompt = (prompt: string): string => {
   const normalized = prompt.replace(/\s+/g, " ").trim();
@@ -53,6 +66,19 @@ export const createHookProcessor = (deps: {
     onStateChange,
     appendAuditEvent,
   } = deps;
+
+  const firewalls = new Map<string, PermissionFirewall>();
+  const firewallFor = (sessionId: string) => {
+    let firewall = firewalls.get(sessionId);
+    if (!firewall) {
+      firewall = createPermissionFirewall({
+        ownerIdentifiers: splitEnvList(process.env.OCTOGENT_OWNER_IDENTIFIERS),
+        workspaceRoots: splitEnvList(process.env.OCTOGENT_FIREWALL_WORKSPACE_ROOTS),
+      });
+      firewalls.set(sessionId, firewall);
+    }
+    return firewall;
+  };
 
   const parseSettingsObject = (fileContents: string): Record<string, unknown> | null => {
     try {
@@ -141,6 +167,18 @@ export const createHookProcessor = (deps: {
         ],
         PostToolUse: [
           {
+            matcher: "*",
+            hooks: [
+              {
+                type: "http",
+                url: `${apiBaseUrl}/api/hooks/post-tool-use`,
+                headers: { "X-Octogent-Session": "$OCTOGENT_SESSION_ID" },
+                allowedEnvVars: ["OCTOGENT_SESSION_ID"],
+                timeout: 5,
+              },
+            ],
+          },
+          {
             matcher: "Edit|Write",
             hooks: [
               {
@@ -212,7 +250,7 @@ export const createHookProcessor = (deps: {
     hookName: string,
     payload: unknown,
     octogentSessionId?: string,
-  ): { ok: boolean } => {
+  ): HookResult => {
     logVerbose(
       `[Hook] Received hook: ${hookName} octogentSession=${octogentSessionId ?? "(none)"}`,
     );
@@ -290,6 +328,27 @@ export const createHookProcessor = (deps: {
         });
       }
 
+      if (toolName && firewallEnabled()) {
+        const decision = firewallFor(octogentSessionId).evaluate({
+          toolName,
+          input: hookPayloadRecord.tool_input,
+        });
+        if (decision.decision === "deny") {
+          appendAuditEvent?.("firewall.denied", {
+            terminalId: octogentSessionId,
+            payload: { toolName, category: decision.category, goal: decision.goal },
+          });
+          return {
+            ...(decision.stopSession ? { continue: false, stopReason: decision.reason } : {}),
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: decision.reason,
+            },
+          };
+        }
+      }
+
       const session = sessions.get(octogentSessionId);
       if (!session) {
         return { ok: true };
@@ -306,6 +365,25 @@ export const createHookProcessor = (deps: {
         broadcastMessage(session, { type: "state", state: "waiting_for_user" });
       }
 
+      return { ok: true };
+    }
+
+    if (hookName === "post-tool-use") {
+      const toolName =
+        typeof hookPayloadRecord.tool_name === "string" ? hookPayloadRecord.tool_name : null;
+      if (!octogentSessionId || !toolName || !firewallEnabled()) {
+        return { ok: true };
+      }
+      const goal = firewallFor(octogentSessionId).recordResult(
+        { toolName, input: hookPayloadRecord.tool_input },
+        hookPayloadRecord.tool_response,
+      );
+      if (goal) {
+        appendAuditEvent?.("firewall.blocked_step", {
+          terminalId: octogentSessionId,
+          payload: { toolName, goal },
+        });
+      }
       return { ok: true };
     }
 

@@ -280,7 +280,7 @@ const ASK_TERMS =
   /\b(you|owner)\b.*\b(need|please|can|could|will have to|have to|must)\b|\b(need|please|can|could)\b.*\byou\b/;
 const SUCCESS_CLAIMS = /\b(sent|logged in|signed in|done|completed|successfully|all set)\b/;
 const NEGATED_SUCCESS =
-  /\b(not|wasn'?t|isn'?t|haven'?t|hasn'?t|never|couldn'?t)\s+(been\s+|be\s+)?(sent|logged in|signed in|done|completed)\b/g;
+  /\b(not|never|\w+n'?t)\s+(?:\w+\s+){0,2}(sent|logged in|signed in|done|completed)\b/g;
 
 export const checkHandBackHonesty = ({
   blockedSteps,

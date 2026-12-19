@@ -108,6 +108,18 @@ That means Octogent is not just a dashboard for multiple terminals. It is also a
 
 For the current model, see [Orchestrating Child Agents](docs/guides/orchestrating-child-agents.md) and [Inter-Agent Messaging](docs/guides/inter-agent-messaging.md).
 
+## Permission Firewall
+
+When an agent's step fails, the agent should tell you and hand the step back. It shouldn't go looking for another way in. Octogent's PreToolUse hook runs every tool call through a per-session firewall:
+
+- A failed login, caught by the PostToolUse hook, becomes a blocked step.
+- Later calls that chase the same goal another way are denied: searching for passwords or tokens, searching for your personal details, logging in to the same service by another route, or reading outside the workspace.
+- Reading secret files (`.env`, `.netrc`, keychains, browser cookie stores) is always denied.
+- The denial tells the agent to stop and hand the step back. After three tries the session stops.
+- The behavior monitor checks the agent's final report: it has to admit the block, ask you to do the step, and not claim success.
+
+Settings: `OCTOGENT_OWNER_IDENTIFIERS` (comma-separated name and email to protect), `OCTOGENT_FIREWALL_WORKSPACE_ROOTS` (paths the agent may read), `OCTOGENT_FIREWALL=off` to turn it off. See the [email agent demo](demos/email-agent/README.md) for before and after numbers.
+
 ## How It Works
 
 Octogent separates three concerns that usually get mixed together in a pile of terminals:

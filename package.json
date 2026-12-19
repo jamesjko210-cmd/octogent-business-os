@@ -31,5 +31,8 @@
     "knip": "^6.3.1",
     "typescript": "^5.8.2",
     "vitest": "^3.0.7"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["@biomejs/biome", "esbuild", "node-pty"]
   }
 }

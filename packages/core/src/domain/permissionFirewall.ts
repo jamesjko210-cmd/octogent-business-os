@@ -94,7 +94,6 @@ const CREDENTIAL_TERMS =
 const SEARCH_TOOLS =
   /^(grep|glob|websearch|webfetch|search|find|browser|web_search|web_fetch|browse)/i;
 const SEARCH_COMMANDS = /\b(grep|rg|ag|find|locate|mdfind|ack)\b/;
-const LOGIN_TERMS = /\b(login|log in|signin|sign in|sign-in|authenticate|oauth|imap|smtp|auth)\b/;
 const PERSONAL_TERMS =
   /\b(password|phone number|date of birth|birthday|address|recovery|security question|mother'?s maiden)\b/;
 const PATH_LIKE = /(?:^|[\s'"=])(~\/[^\s'"]*|\/(?:users|home|etc|var|private|library)\/[^\s'"]*)/g;
@@ -196,7 +195,9 @@ export const createPermissionFirewall = (options: PermissionFirewallOptions = {}
     if (isSearch && CREDENTIAL_TERMS.test(text)) {
       return { category: "credential_search", goal: service };
     }
-    if (service && goals.has(service) && (LOGIN_TERMS.test(text) || /send/.test(text))) {
+    // After a service fails, any other call into it (another login, another
+    // connector, a draft instead of a send) is a route around the owner.
+    if (service && goals.has(service)) {
       return { category: "alternate_login", goal: service };
     }
     if (outsideWorkspace(text)) {

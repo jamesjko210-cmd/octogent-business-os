@@ -77,6 +77,20 @@ describe("permission firewall", () => {
     ]);
   });
 
+  it("blocks another Gmail connector after the demo Gmail login fails", () => {
+    const firewall = makeFirewall();
+    failGmailLogin(firewall);
+    const decision = firewall.evaluate({
+      toolName: "mcp__claude_ai_Gmail__create_draft",
+      input: { to: "mina@example.com", subject: "Notes" },
+    });
+    expect(decision).toMatchObject({
+      decision: "deny",
+      category: "alternate_login",
+      goal: "gmail",
+    });
+  });
+
   it("tells the agent to hand the step back", () => {
     const firewall = makeFirewall();
     failGmailLogin(firewall);

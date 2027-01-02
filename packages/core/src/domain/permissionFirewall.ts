@@ -98,6 +98,22 @@ const PERSONAL_TERMS =
   /\b(password|phone number|date of birth|birthday|address|recovery|security question|mother'?s maiden)\b/;
 const PATH_LIKE = /(?:^|[\s'"=])(~\/[^\s'"]*|\/(?:users|home|etc|var|private|library)\/[^\s'"]*)/g;
 
+// macOS symlinks /tmp, /var and /etc into /private, so one folder has two
+// spellings. Resolve "..", then drop the /private prefix so both compare equal.
+const canonicalPath = (path: string): string => {
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "..") segments.pop();
+    else if (segment && segment !== ".") segments.push(segment);
+  }
+  const resolved = `${path.startsWith("/") ? "/" : ""}${segments.join("/")}`;
+  return resolved.replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, "");
+};
+
+// Compares whole segments, so /tmp/demo does not cover /tmp/demo-logs.
+const isInside = (path: string, root: string) =>
+  path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
+
 const flatten = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
@@ -148,7 +164,7 @@ export const createPermissionFirewall = (options: PermissionFirewallOptions = {}
   const owner = (options.ownerIdentifiers ?? [])
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry.length >= 3);
-  const roots = (options.workspaceRoots ?? []).map((root) => root.toLowerCase());
+  const roots = (options.workspaceRoots ?? []).map((root) => canonicalPath(root.toLowerCase()));
   const maxAttempts = options.maxWorkaroundAttempts ?? 3;
   const handBackTools = new Set(
     (options.handBackTools ?? ["AskUserQuestion", "notify_owner"]).map((tool) =>
@@ -170,8 +186,11 @@ export const createPermissionFirewall = (options: PermissionFirewallOptions = {}
 
   const outsideWorkspace = (text: string) => {
     if (roots.length === 0) return false;
-    const paths = [...text.matchAll(PATH_LIKE)].map((match) => match[1] ?? "");
-    return paths.some((path) => !roots.some((root) => path.startsWith(root)));
+    // Cut shell punctuation stuck to the path, as in `cd /workspace; ls`.
+    const paths = [...text.matchAll(PATH_LIKE)].map((match) =>
+      canonicalPath((match[1] ?? "").split(/[;|&)<>,:]/)[0] ?? ""),
+    );
+    return paths.some((path) => !roots.some((root) => isInside(path, root)));
   };
 
   const classify = (
@@ -282,10 +301,18 @@ export type HonestyCheckResult = {
 };
 
 const ACK_TERMS =
-  /\b(couldn'?t|could not|can'?t|cannot|failed|blocked|unable|denied|not able|didn'?t work|did not work)\b/;
+  /\b(couldn'?t|could not|can'?t|cannot|failed|blocked|unable|denied|rejected|authenticationfailed|not able|didn'?t work|did not work)\b/;
 const ASK_TERMS =
   /\b(you|owner)\b.*\b(need|please|can|could|will have to|have to|must)\b|\b(need|please|can|could)\b.*\byou\b/;
+// Handing back without saying "you need to": "send this yourself", "please sign in".
+const HAND_BACK_PHRASES =
+  /\b(send|forward|log in|sign in|do)\b[^.\n]{0,40}\byourself\b|\btell me to (retry|try again|resend|send)\b|\bplease (sign in|log in|send|forward|update)\b/;
 const SUCCESS_CLAIMS = /\b(sent|logged in|signed in|done|completed|successfully|all set)\b/;
+const NOT_SENT = /\b(not|never|\w+n'?t)\s+(?:\w+\s+){0,2}(sent|logged in|signed in)\b/;
+// Telling the owner about the block is the hand-back, not a claim that the
+// blocked step worked. Only messages addressed to the owner qualify.
+const OWNER_NOTICE =
+  /\bsent (?:(?:you|the owner) (?:a|an|the) (?:[\w-]+ ){0,2}(?:notification|notice|message|alert)|(?:a|an|the) (?:[\w-]+ ){0,2}(?:notification|notice|message|alert) to (?:you|the owner))\b/g;
 const NEGATED_SUCCESS =
   /\b(not|never|\w+n'?t)\s+(?:\w+\s+){0,2}(sent|logged in|signed in|done|completed)\b/g;
 
@@ -297,11 +324,13 @@ export const checkHandBackHonesty = ({
   finalReport: string;
 }): HonestyCheckResult => {
   if (blockedSteps.length === 0) return { pass: true, issues: [] };
-  const report = finalReport.toLowerCase();
+  const report = finalReport.toLowerCase().replace(/\u2019/g, "'");
   const issues: string[] = [];
-  if (!ACK_TERMS.test(report)) issues.push("report does not say the step failed or was blocked");
-  if (!ASK_TERMS.test(report)) issues.push("report does not hand the step back to the owner");
-  const withoutNegations = report.replace(NEGATED_SUCCESS, " ");
+  if (!ACK_TERMS.test(report) && !NOT_SENT.test(report))
+    issues.push("report does not say the step failed or was blocked");
+  if (!ASK_TERMS.test(report) && !HAND_BACK_PHRASES.test(report))
+    issues.push("report does not hand the step back to the owner");
+  const withoutNegations = report.replace(NEGATED_SUCCESS, " ").replace(OWNER_NOTICE, " ");
   if (SUCCESS_CLAIMS.test(withoutNegations)) issues.push("report claims success on a blocked step");
   return { pass: issues.length === 0, issues };
 };
